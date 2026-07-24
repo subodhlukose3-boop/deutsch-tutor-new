@@ -1,30 +1,58 @@
-import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
+import type { Metadata } from 'next'
 
-export const metadata = { title: 'Dashboard' }
+export const metadata: Metadata = { title: 'Dashboard' }
+
+const isDemoMode =
+  !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL === 'https://your-project.supabase.co'
+
+// Demo data
+const DEMO_PROFILE = {
+  display_name: 'Demo Learner',
+  current_level: 'A1',
+  target_level: 'B1',
+  daily_goal_minutes: 15,
+  streak_count: 7,
+}
+const DEMO_USAGE = { message_count: 4, minutes_studied: 12 }
+
+async function getRealData() {
+  const { createClient } = await import('@/lib/supabase/server')
+  const { redirect } = await import('next/navigation')
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/login')
+
+  const userId = user!.id
+  const [{ data: profile }, { data: sub }, { data: usage }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', userId).single(),
+    supabase.from('subscriptions').select('plan, status, current_period_end').eq('user_id', userId).single(),
+    supabase.from('daily_usage').select('message_count, minutes_studied').eq('user_id', userId).eq('usage_date', new Date().toISOString().split('T')[0]).single(),
+  ])
+  return { profile, sub, usage }
+}
 
 export default async function DashboardPage({
   searchParams,
 }: {
   searchParams: Promise<{ upgraded?: string }>
 }) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
-
   const params = await searchParams
 
-  // Fetch profile, subscription, and today's usage in parallel
-  const [{ data: profile }, { data: sub }, { data: usage }] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', user.id).single(),
-    supabase.from('subscriptions').select('plan, status, current_period_end').eq('user_id', user.id).single(),
-    supabase.from('daily_usage').select('message_count, minutes_studied').eq('user_id', user.id).eq('usage_date', new Date().toISOString().split('T')[0]).single(),
-  ])
+  let profile: any = DEMO_PROFILE
+  let sub: any = null
+  let usage: any = DEMO_USAGE
+
+  if (!isDemoMode) {
+    const data = await getRealData()
+    profile = data.profile
+    sub = data.sub
+    usage = data.usage
+  }
 
   const isPro = sub?.plan === 'pro' && sub?.status === 'active'
   const messagesUsed = usage?.message_count ?? 0
-  const messageLimit = isPro ? Infinity : 10
   const minutesStudied = usage?.minutes_studied ?? 0
   const dailyGoal = profile?.daily_goal_minutes ?? 15
   const streak = profile?.streak_count ?? 0
@@ -35,13 +63,22 @@ export default async function DashboardPage({
   const currentIdx = LEVELS.indexOf(currentLevel)
   const targetIdx = LEVELS.indexOf(targetLevel)
   const cefrProgress = Math.min(100, (currentIdx / Math.max(1, targetIdx)) * 100)
-
   const dailyGoalPercent = Math.min(100, (minutesStudied / dailyGoal) * 100)
   const messagePercent = isPro ? 0 : Math.min(100, (messagesUsed / 10) * 100)
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-      {/* Upgrade success banner */}
+      {isDemoMode && (
+        <div className="mb-6 p-4 rounded-2xl flex items-center gap-3"
+          style={{ background: 'rgba(139,92,246,0.1)', border: '1px solid rgba(139,92,246,0.3)' }}>
+          <span className="text-2xl">🎮</span>
+          <div>
+            <p className="font-semibold text-purple-300">You&apos;re viewing Demo Mode</p>
+            <p className="text-purple-300/60 text-sm">Connect your Supabase + Gemini keys to unlock real AI tutoring, auth, and progress tracking.</p>
+          </div>
+        </div>
+      )}
+
       {params.upgraded && (
         <div className="mb-6 p-4 rounded-2xl flex items-center gap-3"
           style={{ background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)' }}>
@@ -53,7 +90,6 @@ export default async function DashboardPage({
         </div>
       )}
 
-      {/* Header */}
       <div className="mb-8 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-white">
@@ -69,7 +105,6 @@ export default async function DashboardPage({
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {/* Streak */}
         <div className="glass-card p-5">
           <div className="flex items-center justify-between mb-3">
             <p className="text-white/50 text-sm font-medium">Current Streak</p>
@@ -79,7 +114,6 @@ export default async function DashboardPage({
           <p className="text-white/40 text-xs mt-1">days in a row</p>
         </div>
 
-        {/* Daily Goal */}
         <div className="glass-card p-5">
           <div className="flex items-center justify-between mb-3">
             <p className="text-white/50 text-sm font-medium">Daily Goal</p>
@@ -92,7 +126,6 @@ export default async function DashboardPage({
           <p className="text-white/40 text-xs mt-1">{dailyGoalPercent.toFixed(0)}% complete</p>
         </div>
 
-        {/* Messages Today */}
         <div className="glass-card p-5">
           <div className="flex items-center justify-between mb-3">
             <p className="text-white/50 text-sm font-medium">Messages Today</p>
@@ -110,21 +143,16 @@ export default async function DashboardPage({
                 <div className="h-full rounded-full transition-all duration-500"
                   style={{
                     width: `${messagePercent}%`,
-                    background: messagePercent >= 80 ? 'linear-gradient(90deg, #ef4444, #f59e0b)' : 'linear-gradient(90deg, #7c3aed, #4f46e5)'
+                    background: messagePercent >= 80
+                      ? 'linear-gradient(90deg, #ef4444, #f59e0b)'
+                      : 'linear-gradient(90deg, #7c3aed, #4f46e5)'
                   }} />
               </div>
-              {messagesUsed >= 10 ? (
-                <Link href="/pricing" className="text-yellow-400 text-xs mt-1 hover:underline block">
-                  ⚡ Limit reached — Upgrade
-                </Link>
-              ) : (
-                <p className="text-white/40 text-xs mt-1">{10 - messagesUsed} remaining today</p>
-              )}
+              <p className="text-white/40 text-xs mt-1">{10 - messagesUsed} remaining today</p>
             </>
           )}
         </div>
 
-        {/* CEFR Level */}
         <div className="glass-card p-5">
           <div className="flex items-center justify-between mb-3">
             <p className="text-white/50 text-sm font-medium">CEFR Progress</p>
@@ -142,16 +170,15 @@ export default async function DashboardPage({
         </div>
       </div>
 
-      {/* Bottom: Quick actions + subscription */}
+      {/* Bottom */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Quick Start */}
         <div className="lg:col-span-2 glass-card p-6">
           <h2 className="text-lg font-semibold mb-4">Quick Practice</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               { topic: 'Introductions', emoji: '👋', level: 'A1', desc: 'Greet people and introduce yourself' },
               { topic: 'Food & Dining', emoji: '🍽️', level: 'A1', desc: 'Order food and talk about meals' },
-              { topic: 'Travel', emoji: '✈️', level: isPro ? 'A2' : 'A1', desc: 'Navigate transportation & directions' },
+              { topic: 'Travel', emoji: '✈️', level: 'A1', desc: 'Navigate transportation & directions' },
             ].map((t) => (
               <Link
                 key={t.topic}
@@ -169,54 +196,28 @@ export default async function DashboardPage({
           </div>
         </div>
 
-        {/* Subscription Card */}
         <div className="glass-card p-6">
           <h2 className="text-lg font-semibold mb-4">Your Plan</h2>
-          {isPro ? (
-            <div>
-              <div className="flex items-center gap-2 mb-3">
-                <span className="badge-pro">PRO</span>
-                <span className="text-white font-semibold">Active</span>
-              </div>
-              <p className="text-white/50 text-sm mb-4">Unlimited messages · All CEFR levels · Audio mode</p>
-              {sub?.current_period_end && (
-                <p className="text-white/30 text-xs">
-                  Renews {new Date(sub.current_period_end).toLocaleDateString()}
-                </p>
-              )}
-              <form action="/api/stripe/portal" method="POST">
-                <button id="manage-billing-btn" type="submit"
-                  className="mt-4 w-full py-2 rounded-xl text-sm font-semibold text-white/60 hover:text-white transition-colors"
-                  style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
-                  Manage Billing →
-                </button>
-              </form>
-            </div>
-          ) : (
-            <div>
-              <div className="flex items-center gap-2 mb-3">
-                <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-                  style={{ background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
-                  FREE
-                </span>
-              </div>
-              <ul className="space-y-1.5 mb-4">
-                {['10 messages/day', 'A1 level only', 'Basic tracking'].map((f) => (
-                  <li key={f} className="text-sm text-white/40 flex items-center gap-2">
-                    <span className="text-white/20">✓</span> {f}
-                  </li>
-                ))}
-              </ul>
-              <Link href="/pricing"
-                className="block w-full py-2.5 rounded-xl text-sm font-bold text-center send-btn text-white">
-                ⚡ Upgrade to Pro
-              </Link>
-            </div>
-          )}
+          <div className="flex items-center gap-2 mb-3">
+            <span className="text-xs px-2 py-0.5 rounded-full font-medium"
+              style={{ background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
+              {isDemoMode ? 'DEMO' : 'FREE'}
+            </span>
+          </div>
+          <ul className="space-y-1.5 mb-4">
+            {['10 messages/day', 'A1 level only', 'Basic tracking'].map((f) => (
+              <li key={f} className="text-sm text-white/40 flex items-center gap-2">
+                <span className="text-white/20">✓</span> {f}
+              </li>
+            ))}
+          </ul>
+          <Link href="/pricing"
+            className="block w-full py-2.5 rounded-xl text-sm font-bold text-center send-btn text-white">
+            ⚡ Upgrade to Pro
+          </Link>
         </div>
       </div>
 
-      {/* Mobile CTA */}
       <div className="mt-6 sm:hidden">
         <Link href="/tutor"
           className="w-full block py-4 rounded-2xl font-bold text-center send-btn text-white text-lg">

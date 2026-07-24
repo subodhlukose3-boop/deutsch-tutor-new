@@ -18,6 +18,7 @@ interface ChatInterfaceProps {
   initialLevel: CEFRLevel
   initialTopic?: string
   messagesUsed: number
+  isDemoMode?: boolean
 }
 
 export default function ChatInterface({

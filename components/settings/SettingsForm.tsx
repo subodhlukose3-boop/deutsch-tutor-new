@@ -14,9 +14,10 @@ interface SettingsFormProps {
     daily_goal_minutes: number
   }
   isPro: boolean
+  isDemo?: boolean
 }
 
-export default function SettingsForm({ profile, isPro }: SettingsFormProps) {
+export default function SettingsForm({ profile, isPro, isDemo = false }: SettingsFormProps) {
   const [displayName, setDisplayName] = useState(profile.display_name ?? '')
   const [currentLevel, setCurrentLevel] = useState<CEFRLevel>(profile.current_level as CEFRLevel)
   const [targetLevel, setTargetLevel] = useState<CEFRLevel>(profile.target_level as CEFRLevel)

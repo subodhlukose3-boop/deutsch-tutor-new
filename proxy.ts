@@ -4,7 +4,16 @@ import { createServerClient } from '@supabase/ssr'
 const PROTECTED_ROUTES = ['/dashboard', '/tutor', '/settings']
 const AUTH_ROUTES = ['/login', '/signup']
 
+const isDemoMode =
+  !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL === 'https://your-project.supabase.co'
+
 export async function proxy(request: NextRequest) {
+  // In demo mode, skip all auth checks — all routes are open
+  if (isDemoMode) {
+    return NextResponse.next({ request })
+  }
+
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -32,7 +41,6 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
 
-  // Redirect unauthenticated users from protected routes
   const isProtected = PROTECTED_ROUTES.some((route) => pathname.startsWith(route))
   if (isProtected && !user) {
     const loginUrl = new URL('/login', request.url)
@@ -40,7 +48,6 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl)
   }
 
-  // Redirect authenticated users away from auth pages
   const isAuthRoute = AUTH_ROUTES.some((route) => pathname.startsWith(route))
   if (isAuthRoute && user) {
     return NextResponse.redirect(new URL('/dashboard', request.url))
