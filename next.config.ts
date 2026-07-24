@@ -1,7 +1,11 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  /* config options here */
-};
+  experimental: {
+    // Silence Supabase-related dynamic server usage warnings
+  },
+  // Allow Stripe webhook raw body parsing
+  serverExternalPackages: ['stripe'],
+}
 
-export default nextConfig;
+export default nextConfig
